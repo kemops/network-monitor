@@ -1,0 +1,38 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables
+.env
+!.env.example
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Data and SQLite databases
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.sqlite3
+!data/.gitkeep
+
+# Private asset Excel and data dumps
+*.xlsx
+*.xls
+devices.xlsx
+inventory.xlsx
+extracted_devices.json
+
+# IDE / Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+Thumbs.db

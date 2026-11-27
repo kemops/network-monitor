@@ -1,0 +1,2285 @@
+<!DOCTYPE html>
+<html lang="th" class="h-full bg-slate-950 text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Network Infrastructure Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.8; transform: scale(1.03); }
+    }
+    .status-pulse { animation: pulse-subtle 2s infinite ease-in-out; }
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="h-full flex flex-col font-sans antialiased bg-slate-950 text-slate-100">
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30 px-4 lg:px-8 py-3.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="p-2.5 bg-blue-600/20 text-blue-400 rounded-xl border border-blue-500/30">
+          <i data-lucide="network" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">Network Monitor</h1>
+            <span id="scanBadge" class="hidden items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span> กำลังสแกน...
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">ระบบตรวจสอบสถานะเครื่องและโครงสร้างเครือข่ายทุกสาขาทั่วประเทศ</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <!-- Sound alert toggle -->
+        <button id="soundToggle" onclick="toggleSound()" title="คลิกเพื่อเปิด/ปิดเสียงแจ้งเตือนเมื่อเครื่อง Down" class="px-2.5 py-1.5 text-xs rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 flex items-center gap-1.5 transition font-medium cursor-pointer">
+          <i data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i>
+          <span class="hidden sm:inline">เสียงเตือน:</span> <span class="font-bold">เปิด</span>
+        </button>
+
+        <!-- Auto refresh selector -->
+        <div class="flex items-center gap-1 text-xs bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-slate-400"></i>
+          <span class="text-slate-400 hidden sm:inline">รีเฟรช:</span>
+          <select id="refreshInterval" onchange="changeRefreshInterval()" class="bg-transparent text-slate-200 outline-none cursor-pointer">
+            <option value="15000">15 วิ</option>
+            <option value="30000" selected>30 วิ</option>
+            <option value="60000">1 นาที</option>
+            <option value="0">ปิด</option>
+          </select>
+        </div>
+
+        <!-- Admin Button -->
+        <button id="btnAdmin" onclick="openAdminModal()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 transition cursor-pointer shadow-lg shadow-purple-500/10">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-purple-400"></i>
+          <span>จัดการระบบ (Admin)</span>
+        </button>
+
+        <!-- Export CSV -->
+        <a href="/api/export/csv" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i>
+          <span class="hidden sm:inline">ส่งออก CSV</span>
+        </a>
+
+        <!-- Trigger Scan Button -->
+        <button id="btnScanAll" onclick="triggerScanAll()" class="flex items-center gap-2 px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 active:scale-95 transition">
+          <i data-lucide="radar" class="w-4 h-4"></i>
+          <span>สแกนทุกสาขาเดี๋ยวนี้</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-8 space-y-6">
+
+    <!-- KPI Summary Dashboard Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
+      <!-- Total Devices -->
+      <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-slate-400 mb-2">
+          <span class="text-xs font-medium">อุปกรณ์ทั้งหมด</span>
+          <i data-lucide="server" class="w-4 h-4 text-blue-400"></i>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="statTotal" class="text-2xl sm:text-3xl font-extrabold text-white">--</span>
+          <span class="text-xs text-slate-400">เครื่อง</span>
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1" id="statLocations">147 สาขา/หน่วยงาน</div>
+      </div>
+
+      <!-- Online Devices -->
+      <div class="bg-emerald-950/20 border border-emerald-900/40 rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-emerald-400 mb-2">
+          <span class="text-xs font-medium">เครื่องออนไลน์ (Online)</span>
+          <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="statOnline" class="text-2xl sm:text-3xl font-extrabold text-emerald-400">--</span>
+          <span class="text-xs text-emerald-500/80">เครื่อง</span>
+        </div>
+        <div class="text-[11px] text-emerald-400/80 mt-1 flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> เชื่อมต่อปกติ
+        </div>
+      </div>
+
+      <!-- Down Devices -->
+      <div class="bg-rose-950/20 border border-rose-900/40 rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-rose-400 mb-2">
+          <span class="text-xs font-medium">เครื่องดับ/ออฟไลน์ (Down)</span>
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-400"></i>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="statDown" class="text-2xl sm:text-3xl font-extrabold text-rose-400">--</span>
+          <span class="text-xs text-rose-500/80">เครื่อง</span>
+        </div>
+        <div class="text-[11px] text-rose-400/80 mt-1 flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-rose-400 inline-block"></span> ต้องตรวจสอบ
+        </div>
+      </div>
+
+      <!-- Network Health -->
+      <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between text-slate-400 mb-2">
+          <span class="text-xs font-medium">อัตราความพร้อมใช้งาน</span>
+          <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="statHealth" class="text-2xl sm:text-3xl font-extrabold text-white">--%</span>
+        </div>
+        <!-- Progress bar -->
+        <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden">
+          <div id="statHealthBar" class="bg-gradient-to-r from-emerald-500 to-cyan-400 h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Average Latency & Last Checked -->
+      <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between col-span-2 lg:col-span-1">
+        <div class="flex items-center justify-between text-slate-400 mb-2">
+          <span class="text-xs font-medium">ความหน่วงเฉลี่ย (Ping)</span>
+          <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span id="statLatency" class="text-2xl sm:text-3xl font-extrabold text-amber-400">--</span>
+          <span class="text-xs text-slate-400">ms</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1 truncate" id="statLastScan">ยังไม่ได้สแกน</div>
+      </div>
+    </div>
+
+    <!-- Filters & Search Toolbar -->
+    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <!-- Search Input -->
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-3 text-slate-500"></i>
+          <input
+            id="searchInput"
+            type="text"
+            oninput="handleSearchDebounce()"
+            placeholder="ค้นหา IP, ชื่อเครื่อง, สาขา, Anydesk, S/N, หรือชื่อหัวหน้าศูนย์..."
+            class="w-full bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl pl-10 pr-10 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition"
+          />
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-3 top-2.5 text-slate-500 hover:text-slate-300">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Filter Dropdowns -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- Region Select -->
+          <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
+            <span class="text-slate-400 mr-2">ภูมิภาค:</span>
+            <select id="regionFilter" onchange="applyFilters()" class="bg-transparent text-slate-200 outline-none cursor-pointer">
+              <option value="all">ทั้งหมด ทุกภาค</option>
+            </select>
+          </div>
+
+          <!-- Device Type Select -->
+          <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
+            <span class="text-slate-400 mr-2">ประเภท:</span>
+            <select id="typeFilter" onchange="applyFilters()" class="bg-transparent text-slate-200 outline-none cursor-pointer">
+              <option value="all">ทุกประเภทอุปกรณ์</option>
+            </select>
+          </div>
+
+          <!-- Status Filter Buttons -->
+          <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
+            <button onclick="setStatusFilter('all')" id="statusBtn_all" class="px-2.5 py-1 rounded-lg font-medium bg-blue-600 text-white transition">ทั้งหมด</button>
+            <button onclick="setStatusFilter('online')" id="statusBtn_online" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-emerald-400 transition">Online</button>
+            <button onclick="setStatusFilter('down')" id="statusBtn_down" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-rose-400 transition">Down</button>
+          </div>
+
+          <!-- View Mode Toggle (Cards vs Table) -->
+          <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
+            <button onclick="setViewMode('cards')" id="viewMode_cards" class="p-1.5 rounded-lg bg-slate-800 text-blue-400" title="แสดงแยกตามกลุ่มสาขา">
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </button>
+            <button onclick="setViewMode('table')" id="viewMode_table" class="p-1.5 rounded-lg text-slate-400 hover:text-white" title="แสดงแบบตารางละเอียด">
+              <i data-lucide="table" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Category Pills -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+        <span class="text-slate-500 whitespace-nowrap">แท็กด่วน:</span>
+        <button onclick="quickFilter('type', 'all')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap">ทั้งหมด</button>
+        <button onclick="quickFilter('type', 'Workstation PC')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="monitor" class="w-3.5 h-3.5 text-blue-400"></i> PC (Workstation)
+        </button>
+        <button onclick="quickFilter('type', 'Manager NB')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="laptop" class="w-3.5 h-3.5 text-indigo-400"></i> NB (Manager)
+        </button>
+        <button onclick="quickFilter('type', 'Network Printer')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="printer" class="w-3.5 h-3.5 text-purple-400"></i> Printer
+        </button>
+        <button onclick="quickFilter('type', 'Card Printer (Fargo)')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="credit-card" class="w-3.5 h-3.5 text-pink-400"></i> Print Card
+        </button>
+        <button onclick="quickFilter('type', 'NVR/CCTV')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="video" class="w-3.5 h-3.5 text-amber-400"></i> NVR/CCTV
+        </button>
+        <button onclick="quickFilter('type', 'Self-Service Kiosk')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="touchpad" class="w-3.5 h-3.5 text-cyan-400"></i> Kiosk
+        </button>
+        <button onclick="quickFilter('type', 'Android Box (Queue)')" class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="tv" class="w-3.5 h-3.5 text-teal-400"></i> Android Box
+        </button>
+      </div>
+    </div>
+
+    <!-- Results Status Counter & Quick Admin Bar -->
+    <div class="flex flex-wrap items-center justify-between text-xs text-slate-400 px-1 gap-2.5">
+      <div class="flex items-center gap-3 flex-wrap">
+        <div>
+          แสดง <span id="filteredCount" class="font-bold text-white">0</span> รายการ 
+          <span id="activeFilterDesc"></span>
+        </div>
+        <div class="h-3.5 w-[1px] bg-slate-800 hidden sm:block"></div>
+        <div class="flex items-center gap-2">
+          <button onclick="openAddDeviceModal()" class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-sm active:scale-95">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-400"></i> เพิ่มอุปกรณ์
+          </button>
+          <button onclick="openImportModal()" class="text-[11px] font-semibold text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-sm active:scale-95">
+            <i data-lucide="upload-cloud" class="w-3.5 h-3.5 text-purple-400"></i> นำเข้า Excel
+          </button>
+          <div class="relative inline-block text-left" id="exportDropdownContainer">
+            <button onclick="toggleExportDropdown(event)" class="text-[11px] font-semibold text-blue-400 hover:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-sm active:scale-95">
+              <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i> ส่งออกไฟล์
+              <i data-lucide="chevron-down" class="w-3 h-3 text-blue-400"></i>
+            </button>
+            <!-- Dropdown Menu -->
+            <div id="exportDropdownMenu" class="hidden absolute left-0 mt-2 w-64 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl py-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-150">
+              <div class="px-3 py-1.5 text-[10px] uppercase font-bold text-slate-400 tracking-wider">ตัวเลือกการส่งออก (Export)</div>
+              <a href="/api/export/csv" onclick="closeExportDropdown()" class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-800 text-slate-200 transition group">
+                <div class="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  <i data-lucide="file-text" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <div class="font-semibold text-white group-hover:text-emerald-300 transition">รายงานผลตรวจสถานะ (CSV)</div>
+                  <div class="text-[10px] text-slate-400">Online/Down, Ping Latency (เปิดใน Excel ได้)</div>
+                </div>
+              </a>
+              <a href="/api/template/download" onclick="downloadStandardTemplate(event)" class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-800 text-slate-200 transition group border-t border-slate-800/80 cursor-pointer">
+                <div class="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                  <i data-lucide="file-check-2" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <div class="font-semibold text-white group-hover:text-amber-300 transition">ดาวน์โหลด Template มาตรฐาน</div>
+                  <div class="text-[10px] text-slate-400">แม่แบบนำเข้าพร้อมตัวอย่างข้อมูลทุกประเภทอุปกรณ์</div>
+                </div>
+              </a>
+              <a href="/api/admin/download-excel" target="_blank" onclick="closeExportDropdown()" class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-800 text-slate-200 transition group border-t border-slate-800/80">
+                <div class="p-1.5 rounded-lg bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <div class="font-semibold text-white group-hover:text-purple-300 transition">สมุดทะเบียน Master (.XLSX)</div>
+                  <div class="text-[10px] text-slate-400">ไฟล์ devices.xlsx สมุดทะเบียนอุปกรณ์</div>
+                </div>
+              </a>
+              <a href="/api/tools/anydesk-auto-login-setup" download onclick="closeExportDropdown()" class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-800 text-slate-200 transition group border-t border-slate-800/80">
+                <div class="p-1.5 rounded-lg bg-teal-500/15 text-teal-400 border border-teal-500/30">
+                  <i data-lucide="zap" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <div class="font-semibold text-white group-hover:text-teal-300 transition">ตัวติดตั้ง AnyDesk Auto-Login</div>
+                  <div class="text-[10px] text-slate-400">สำหรับ Windows (.bat) กดเปิดแล้วต่อติดทันที</div>
+                </div>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="quickSummaryBar" class="flex items-center gap-3">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Online: <b id="barOnlineCount" class="text-emerald-400">0</b></span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-400"></span> Down: <b id="barDownCount" class="text-rose-400">0</b></span>
+      </div>
+    </div>
+
+    <!-- VIEW 1: Branch Cards View (Grouped by Branch) -->
+    <div id="branchCardsContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <!-- Dynamic branch cards rendered via JS -->
+    </div>
+
+    <!-- VIEW 2: Detailed Table View -->
+    <div id="tableContainer" class="hidden bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs text-slate-300">
+          <thead class="bg-slate-950/80 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+            <tr>
+              <th class="py-3 px-4">สถานะ</th>
+              <th class="py-3 px-4">IP Address</th>
+              <th class="py-3 px-4">ชื่ออุปกรณ์ / ตำแหน่ง</th>
+              <th class="py-3 px-4">ประเภท</th>
+              <th class="py-3 px-4">สาขา / ภูมิภาค</th>
+              <th class="py-3 px-4">AnyDesk ID</th>
+              <th class="py-3 px-4">ความหน่วง</th>
+              <th class="py-3 px-4">ตรวจสอบล่าสุด</th>
+              <th class="py-3 px-4 text-center">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-800/60">
+            <!-- Table rows rendered via JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="hidden py-16 text-center space-y-3">
+      <i data-lucide="inbox" class="w-12 h-12 text-slate-600 mx-auto"></i>
+      <h3 class="text-base font-semibold text-slate-300">ไม่พบรายการที่ตรงกับเงื่อนไข</h3>
+      <p class="text-xs text-slate-500">ลองเปลี่ยนคำค้นหา หรือรีเซ็ตตัวกรอง</p>
+      <button onclick="resetAllFilters()" class="px-3.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg">รีเซ็ตตัวกรอง</button>
+    </div>
+
+  </main>
+
+  <!-- Device Detail & Remote Tools Modal -->
+  <div id="deviceModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      
+      <!-- Modal Header -->
+      <div class="p-4 sm:p-5 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="modalTypeIcon" class="p-2.5 sm:p-3 rounded-2xl bg-blue-500/15 text-blue-400 border border-blue-500/20 shrink-0">
+            <i data-lucide="monitor" class="w-6 h-6"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="modalDeviceName" class="text-sm sm:text-base font-bold text-white truncate">--</h2>
+              <button type="button" onclick="copyDeviceName()" title="คลิกเพื่อคัดลอกชื่อเครื่อง" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition flex items-center gap-1 text-[11px] cursor-pointer shadow-sm active:scale-95">
+                <i data-lucide="copy" class="w-3 h-3 text-cyan-400"></i> คัดลอกชื่อเครื่อง
+              </button>
+              <span id="modalTypeBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">Workstation PC</span>
+              <span id="modalStatusBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Online
+              </span>
+            </div>
+            <p id="modalBranchSubtitle" class="text-xs text-slate-400 mt-0.5 truncate">BKK-SC-M-002 • กรุงเทพมหานคร 1 (สจก.2)</p>
+          </div>
+        </div>
+        <button onclick="closeDeviceModal()" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body (Scrollable) -->
+      <div class="p-4 sm:p-6 space-y-5 overflow-y-auto">
+
+        <!-- SECTION 1: REMOTE CONNECTION & FILE TRANSFER -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="send" class="w-4 h-4 text-blue-400"></i>
+              การเชื่อมต่อรีโมต & ส่งไฟล์ (Remote Access & File Transfer)
+            </h3>
+            <span class="text-[11px] text-slate-400 hidden sm:inline">เลือกช่องทางเชื่อมต่อเครื่องปลายทาง</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <!-- AnyDesk Remote & File Transfer -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 flex flex-col justify-between hover:border-emerald-500/50 transition">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                    <i data-lucide="zap" class="w-4 h-4 text-emerald-400"></i> AnyDesk
+                  </span>
+                  <span id="modalAnydeskBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono">--</span>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed mb-3">
+                  ควบคุมหน้าจอทางไกล และใช้งานเมนู <b>File Transfer</b> เพื่อส่งไฟล์ข้ามสาขาได้ทันที
+                </p>
+              </div>
+
+              <div class="space-y-1.5 pt-2 border-t border-slate-800">
+                <button id="modalBtnAnydeskLaunch" onclick="launchAnydesk()" class="w-full py-2 px-3 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-1.5 transition cursor-pointer">
+                  <i data-lucide="external-link" class="w-3.5 h-3.5"></i> เปิด AnyDesk ทันที
+                </button>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button id="modalBtnAnydeskCopy" onclick="copyAnydeskId()" class="py-1.5 px-2 text-[11px] font-medium rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center gap-1 transition cursor-pointer">
+                    <i data-lucide="copy" class="w-3.5 h-3.5 text-amber-400"></i> คัดลอก ID
+                  </button>
+                  <button onclick="copyDeviceName()" class="py-1.5 px-2 text-[11px] font-medium rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center gap-1 transition cursor-pointer">
+                    <i data-lucide="copy" class="w-3.5 h-3.5 text-cyan-400"></i> คัดลอกชื่อเครื่อง
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Windows Remote Desktop (RDP) -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 flex flex-col justify-between hover:border-blue-500/50 transition">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-bold text-blue-400 flex items-center gap-1.5">
+                    <i data-lucide="monitor" class="w-4 h-4 text-blue-400"></i> Windows RDP
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 font-mono">Port 3389</span>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed mb-3">
+                  เชื่อมต่อผ่าน Remote Desktop ของ Windows พร้อมเปิด Clipboard & Drive ส่งไฟล์ได้
+                </p>
+              </div>
+              <div class="space-y-1.5 pt-2 border-t border-slate-800">
+                <a id="modalBtnRdpDownload" href="#" class="w-full py-2 px-3 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/30 flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> ดาวน์โหลดไฟล์ .RDP
+                </a>
+                <button onclick="copyRdpCmd()" class="w-full py-1.5 px-3 text-[11px] font-medium rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="terminal" class="w-3.5 h-3.5"></i> คัดลอกคำสั่ง mstsc
+                </button>
+              </div>
+            </div>
+
+            <!-- Windows File Sharing (SMB / Folder Share) -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 flex flex-col justify-between hover:border-purple-500/50 transition">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-bold text-purple-400 flex items-center gap-1.5">
+                    <i data-lucide="folder-shared" class="w-4 h-4 text-purple-400"></i> แชร์ไฟล์ (SMB)
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-mono">Port 445</span>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed mb-1">
+                  วาง Path ใน File Explorer (Win+R) เพื่อเปิดส่งไฟล์เข้าเครื่องตรงๆ ผ่านเครือข่าย
+                </p>
+                <div id="modalSmbPathDisplay" class="bg-slate-900 px-2 py-1 rounded text-[11px] font-mono text-purple-300 truncate mb-3 border border-slate-800">
+                  \\10.X.X.X\c$
+                </div>
+              </div>
+              <div class="space-y-1.5 pt-2 border-t border-slate-800">
+                <button onclick="copySmbPath()" class="w-full py-2 px-3 text-xs font-semibold rounded-xl bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-900/30 flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i> คัดลอก Path ส่งไฟล์
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: LIVE PORT & SERVICE PROBE -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+            <div>
+              <h4 class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <i data-lucide="activity" class="w-4 h-4 text-amber-400"></i> ตรวจสอบพอร์ตบริการสด (Live Port Diagnostics)
+              </h4>
+              <p class="text-[11px] text-slate-500">เช็คสถานะพอร์ต AnyDesk, SMB แชร์ไฟล์, และ RDP บนเครื่องนี้แบบเรียลไทม์</p>
+            </div>
+            <button id="modalBtnProbePorts" onclick="probeModalPorts()" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition">
+              <i data-lucide="radar" class="w-3.5 h-3.5"></i> ตรวจสอบพอร์ตเดี๋ยวนี้
+            </button>
+          </div>
+          <div id="modalPortResults" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
+              <span class="text-[10px] text-slate-400 block font-mono">AnyDesk (7070)</span>
+              <span class="text-xs font-bold text-slate-500" id="portStatus_7070">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
+              <span class="text-[10px] text-slate-400 block font-mono">SMB Share (445)</span>
+              <span class="text-xs font-bold text-slate-500" id="portStatus_445">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
+              <span class="text-[10px] text-slate-400 block font-mono">RDP (3389)</span>
+              <span class="text-xs font-bold text-slate-500" id="portStatus_3389">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
+              <span class="text-[10px] text-slate-400 block font-mono">HTTP (80)</span>
+              <span class="text-xs font-bold text-slate-500" id="portStatus_80">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
+              <span class="text-[10px] text-slate-400 block font-mono">Printer (9100)</span>
+              <span class="text-xs font-bold text-slate-500" id="portStatus_9100">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 3: SPECIFICATIONS & CONTACTS -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5 flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-4 h-4 text-cyan-400"></i> ข้อมูลเครื่อง & สาขา (Asset & Contact Specs)
+          </h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">IP Address:</span>
+                <span id="modalSpecIp" class="font-mono font-bold text-slate-100 flex items-center gap-1.5">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">ตำแหน่งเครื่อง (Position):</span>
+                <span id="modalSpecPos" class="font-medium text-slate-200">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">รหัสทรัพย์สิน (Trackmo):</span>
+                <span id="modalSpecAsset" class="font-mono text-slate-300">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1">
+                <span class="text-slate-400">Service Tag / S/N:</span>
+                <span id="modalSpecSn" class="font-mono text-slate-300">--</span>
+              </div>
+            </div>
+
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">สาขา (Branch):</span>
+                <span id="modalSpecBranch" class="font-medium text-slate-200">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">ภูมิภาค (Region):</span>
+                <span id="modalSpecRegion" class="text-slate-300">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+                <span class="text-slate-400">ผู้ดูแล / หัวหน้าศูนย์:</span>
+                <span id="modalSpecSupervisor" class="text-amber-300 font-medium truncate max-w-[200px]">--</span>
+              </div>
+              <div class="flex justify-between items-center py-1">
+                <span class="text-slate-400">อัตราความพร้อมใช้งาน (Uptime):</span>
+                <span id="modalSpecUptime" class="text-emerald-400 font-bold">--%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-3.5 sm:p-4 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="modalBtnPingDetailed" onclick="pingModalDetailed()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 flex items-center gap-1.5 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> ทดสอบ Ping 3 ครั้ง
+          </button>
+          <button onclick="copyDeviceName()" class="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1.5 transition cursor-pointer">
+            <i data-lucide="copy" class="w-3.5 h-3.5 text-cyan-400"></i> คัดลอกชื่อเครื่อง
+          </button>
+          <button onclick="copyModalSummary()" class="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1.5 transition">
+            <i data-lucide="clipboard-copy" class="w-3.5 h-3.5"></i> คัดลอกสรุปข้อมูล
+          </button>
+          <button onclick="openEditFromDetailModal()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-purple-600/20 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 flex items-center gap-1.5 transition cursor-pointer">
+            <i data-lucide="edit-3" class="w-3.5 h-3.5 text-purple-300"></i> แก้ไขข้อมูลเครื่อง
+          </button>
+        </div>
+        <button onclick="closeDeviceModal()" class="px-5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          ปิดหน้าต่าง
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================================== -->
+  <!-- Admin Control Center Modal                                 -->
+  <!-- ========================================================== -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+    <div class="relative w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+      
+      <!-- Admin Modal Header -->
+      <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 sticky top-0 z-20">
+        <div class="flex items-center gap-3">
+          <div class="p-2.5 rounded-xl bg-purple-500/15 text-purple-400 border border-purple-500/30">
+            <i data-lucide="shield-check" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              ศูนย์จัดการระบบ (Admin Control Center)
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-semibold border border-purple-500/40">ADMIN</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">จัดการนำเข้า/ส่งออกไฟล์ Excel และแก้ไขข้อมูลอุปกรณ์ในฐานข้อมูล</p>
+          </div>
+        </div>
+        <button onclick="closeAdminModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Admin Modal Navigation Tabs -->
+      <div class="flex border-b border-slate-800 bg-slate-950/40 px-4 sm:px-6 gap-2 sm:gap-4 overflow-x-auto text-xs font-semibold">
+        <button id="adminTabBtnImport" onclick="switchAdminTab('import')" class="py-3 px-3 border-b-2 border-purple-500 text-purple-300 flex items-center gap-2 transition cursor-pointer">
+          <i data-lucide="file-up" class="w-4 h-4 text-purple-400"></i>
+          <span>📥 นำเข้า & ส่งออกไฟล์ (Import / Export)</span>
+        </button>
+        <button id="adminTabBtnDevices" onclick="switchAdminTab('devices')" class="py-3 px-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition cursor-pointer">
+          <i data-lucide="server" class="w-4 h-4 text-slate-400"></i>
+          <span>🖥️ จัดการและแก้ไขข้อมูลอุปกรณ์ (Manage Devices)</span>
+        </button>
+      </div>
+
+      <!-- Admin Modal Body -->
+      <div class="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
+
+        <!-- TAB 1: Import & Export -->
+        <div id="adminTabContentImport" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            
+            <!-- Upload / Import Excel Card -->
+            <div class="p-5 rounded-2xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-between space-y-4">
+              <div>
+                <div class="flex items-center gap-2.5 text-purple-300 font-semibold mb-2">
+                  <div class="p-1.5 rounded-lg bg-purple-500/15 border border-purple-500/30">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                  </div>
+                  <span>อัปโหลดนำเข้า Excel (Import File)</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-3">
+                  อัปโหลดไฟล์สมุดทะเบียน <span class="font-mono text-slate-300 font-bold">devices.xlsx</span> หรือไฟล์แม่แบบ <span class="font-mono text-slate-300 font-bold">.csv</span> เข้าสู่ระบบได้โดยตรง
+                </p>
+
+                <!-- Download Template Quick Action -->
+                <div class="flex items-center justify-between mb-3 bg-slate-900 border border-amber-500/30 rounded-xl p-2.5 sm:p-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+                      <i data-lucide="file-check-2" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-slate-200 truncate">ต้องการแม่แบบกรอกข้อมูล?</div>
+                      <div class="text-[10px] text-slate-400 truncate">ดาวน์โหลด Template มาตรฐานพร้อมแถวตัวอย่าง</div>
+                    </div>
+                  </div>
+                  <a href="/api/template/download" onclick="downloadStandardTemplate(event)" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1 transition shrink-0 ml-2 cursor-pointer">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i> โหลด Template
+                  </a>
+                </div>
+                
+                <!-- File Input Area -->
+                <div class="border-2 border-dashed border-slate-700 hover:border-purple-500/60 rounded-xl p-4 text-center bg-slate-900/60 transition group cursor-pointer" onclick="document.getElementById('excelFileInput').click()">
+                  <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto text-slate-400 group-hover:text-purple-400 transition mb-2"></i>
+                  <p class="text-xs font-semibold text-slate-200" id="excelFileNameDisplay">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่</p>
+                  <p class="text-[11px] text-slate-500 mt-1">รองรับไฟล์ .xlsx จาก Microsoft Excel และไฟล์แม่แบบ .csv</p>
+                  <input type="file" id="excelFileInput" accept=".xlsx, .csv" class="hidden" onchange="handleExcelFileSelected(event)">
+                </div>
+              </div>
+
+              <!-- Upload Button & Status -->
+              <div class="space-y-2">
+                <button id="btnUploadExcel" onclick="submitImportExcel()" disabled class="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-lg shadow-purple-600/20 flex items-center justify-center gap-2 transition active:scale-98">
+                  <i data-lucide="upload" class="w-4 h-4"></i>
+                  <span id="btnUploadExcelText">อัปโหลดและนำเข้าข้อมูลทันที</span>
+                </button>
+                <div id="importStatusBox" class="hidden p-3 rounded-xl text-xs"></div>
+              </div>
+            </div>
+
+            <!-- Export & Sync Card -->
+            <div class="p-5 rounded-2xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-between space-y-4">
+              <div>
+                <div class="flex items-center gap-2.5 text-blue-300 font-semibold mb-2">
+                  <div class="p-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30">
+                    <i data-lucide="download-cloud" class="w-4 h-4"></i>
+                  </div>
+                  <span>ส่งออก & ซิงก์ข้อมูล (Export & Sync)</span>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-4">
+                  ดาวน์โหลดข้อมูลอุปกรณ์และรายงานสถานะสุขภาพเครือข่าย หรือสั่งซิงก์ข้อมูลจากไฟล์ Master บนเครื่องเซิร์ฟเวอร์
+                </p>
+
+                <div class="space-y-3">
+                  <!-- Download Master Excel -->
+                  <a href="/api/admin/download-excel" target="_blank" class="flex items-center justify-between p-3 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-slate-200 transition group">
+                    <div class="flex items-center gap-3">
+                      <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-400"></i>
+                      <div class="text-left">
+                        <div class="text-xs font-semibold group-hover:text-emerald-300 transition">ดาวน์โหลด Master Excel ปัจจุบัน</div>
+                        <div class="text-[10px] text-slate-400">ไฟล์ devices.xlsx ที่กำลังใช้งานบนเซิร์ฟเวอร์</div>
+                      </div>
+                    </div>
+                    <i data-lucide="download" class="w-4 h-4 text-slate-400 group-hover:text-white transition"></i>
+                  </a>
+
+                  <!-- Download Standard Template -->
+                  <a href="/api/template/download" onclick="downloadStandardTemplate(event)" class="flex items-center justify-between p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-slate-200 transition group cursor-pointer">
+                    <div class="flex items-center gap-3">
+                      <i data-lucide="file-check-2" class="w-5 h-5 text-amber-400"></i>
+                      <div class="text-left">
+                        <div class="text-xs font-semibold group-hover:text-amber-300 transition">ดาวน์โหลดแม่แบบนำเข้า (Template CSV/Excel)</div>
+                        <div class="text-[10px] text-slate-400">แม่แบบมาตรฐานพร้อมตัวอย่างข้อมูลสาธิตทุกประเภทอุปกรณ์</div>
+                      </div>
+                    </div>
+                    <i data-lucide="download" class="w-4 h-4 text-amber-400 group-hover:text-white transition"></i>
+                  </a>
+
+                  <!-- Download CSV Report -->
+                  <a href="/api/export/csv" class="flex items-center justify-between p-3 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-slate-200 transition group">
+                    <div class="flex items-center gap-3">
+                      <i data-lucide="file-text" class="w-5 h-5 text-blue-400"></i>
+                      <div class="text-left">
+                        <div class="text-xs font-semibold group-hover:text-blue-300 transition">ส่งออกรายงานผลการสแกน (CSV)</div>
+                        <div class="text-[10px] text-slate-400">รายงานข้อมูลเครื่อง IP, Latency, สถานะ Online/Down พร้อมภาษาไทย</div>
+                      </div>
+                    </div>
+                    <i data-lucide="download" class="w-4 h-4 text-slate-400 group-hover:text-white transition"></i>
+                  </a>
+
+                  <!-- AnyDesk Auto-Login Setup for Windows -->
+                  <a href="/api/tools/anydesk-auto-login-setup" download class="flex items-center justify-between p-3 rounded-xl border border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-slate-200 transition group cursor-pointer">
+                    <div class="flex items-center gap-3">
+                      <i data-lucide="zap" class="w-5 h-5 text-teal-400"></i>
+                      <div class="text-left">
+                        <div class="text-xs font-semibold group-hover:text-teal-300 transition">ตัวติดตั้ง AnyDesk Auto-Login สำหรับ Windows (.bat)</div>
+                        <div class="text-[10px] text-slate-400">ติดตั้งครั้งเดียว กดเปิด AnyDesk จากหน้าเว็บแล้วต่อติดอัตโนมัติ</div>
+                      </div>
+                    </div>
+                    <i data-lucide="download" class="w-4 h-4 text-teal-400 group-hover:text-white transition"></i>
+                  </a>
+
+                  <!-- Re-sync Existing Server File -->
+                  <button onclick="triggerServerReSync()" class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-slate-200 transition group cursor-pointer">
+                    <div class="flex items-center gap-3">
+                      <i data-lucide="refresh-cw" class="w-5 h-5 text-amber-400"></i>
+                      <div class="text-left">
+                        <div class="text-xs font-semibold group-hover:text-amber-300 transition">ซิงก์ข้อมูลจากไฟล์บน Server ใหม่</div>
+                        <div class="text-[10px] text-slate-400">อ่านไฟล์ Excel ที่วางอยู่บนโฮสต์เข้าฐานข้อมูลโดยไม่ต้องอัปโหลดซ้ำ</div>
+                      </div>
+                    </div>
+                    <i data-lucide="arrow-right" class="w-4 h-4 text-slate-400 group-hover:text-white transition"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div id="syncStatusBox" class="hidden p-3 rounded-xl text-xs"></div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- TAB 2: Manage Devices -->
+        <div id="adminTabContentDevices" class="hidden space-y-4">
+          <!-- Action & Search Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="relative flex-1 min-w-[260px]">
+              <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3 text-slate-500"></i>
+              <input type="text" id="adminDeviceSearchInput" oninput="debounceAdminSearch()" placeholder="ค้นหา IP, ชื่อเครื่อง, สาขา, AnyDesk, หรือหัวหน้าศูนย์..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-purple-500 transition">
+            </div>
+            
+            <button onclick="openAddDeviceModal()" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs flex items-center gap-2 shadow-lg shadow-purple-600/20 active:scale-95 transition cursor-pointer">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>เพิ่มอุปกรณ์ใหม่ (Add Device)</span>
+            </button>
+          </div>
+
+          <!-- Device Table Container -->
+          <div class="rounded-xl border border-slate-800 overflow-hidden bg-slate-950/60 max-h-[55vh] overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-900 border-b border-slate-800 text-slate-400 sticky top-0 z-10 font-semibold">
+                <tr>
+                  <th class="py-3 px-3.5">ประเภท</th>
+                  <th class="py-3 px-3.5">IP Address</th>
+                  <th class="py-3 px-3.5">ชื่อเครื่อง / ตำแหน่ง</th>
+                  <th class="py-3 px-3.5">สาขา / ภาค</th>
+                  <th class="py-3 px-3.5">AnyDesk</th>
+                  <th class="py-3 px-3.5">หัวหน้าศูนย์</th>
+                  <th class="py-3 px-3.5 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="adminDeviceTableBody" class="divide-y divide-slate-800/60 text-slate-300">
+                <!-- Dynamically loaded rows -->
+              </tbody>
+            </table>
+          </div>
+          <div class="flex items-center justify-between text-xs text-slate-500 px-1">
+            <span id="adminDeviceCount">แสดง 0 รายการ</span>
+            <span>คลิกปุ่ม "แก้ไข" หรือ "ลบ" เพื่อดำเนินการ</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Admin Modal Footer -->
+      <div class="p-3.5 sm:p-4 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between">
+        <span class="text-xs text-slate-500">Network Infrastructure Master System v2.0</span>
+        <button onclick="closeAdminModal()" class="px-5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+          ปิดหน้าต่าง
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================================== -->
+  <!-- Add / Edit Device Sub-Modal                                -->
+  <!-- ========================================================== -->
+  <div id="editDeviceModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm overflow-y-auto">
+    <div class="relative w-full max-w-2xl flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+      
+      <!-- Sub-Modal Header -->
+      <div class="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+        <div class="flex items-center gap-3">
+          <div id="editFormHeaderIcon" class="p-2 rounded-xl bg-purple-500/15 text-purple-400 border border-purple-500/30">
+            <i data-lucide="edit-3" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 id="editFormTitle" class="text-sm sm:text-base font-bold text-white">แก้ไขข้อมูลอุปกรณ์</h3>
+            <p id="editFormSubtitle" class="text-xs text-slate-400">แก้ไขสเปกเครือข่ายและบันทึกประวัติเครื่อง</p>
+          </div>
+        </div>
+        <button onclick="closeEditDeviceModal()" class="p-2 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Form Body -->
+      <form id="deviceForm" onsubmit="handleDeviceFormSubmit(event)" class="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+        <input type="hidden" id="editFormId">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- IP Address -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">IP Address <span class="text-rose-400">*</span></label>
+            <input type="text" id="editFormIp" required placeholder="เช่น 10.32.12.11" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Device Type -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">ประเภทอุปกรณ์ <span class="text-rose-400">*</span></label>
+            <select id="editFormType" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+              <option value="Workstation PC">Workstation PC (เคาน์เตอร์บริการ)</option>
+              <option value="Manager NB">Manager NB (โน้ตบุ๊กหัวหน้าศูนย์)</option>
+              <option value="Network Printer">Network Printer (เครื่องพิมพ์เอกสาร)</option>
+              <option value="Card Printer (Fargo)">Card Printer (Fargo HDP6600)</option>
+              <option value="NVR/CCTV">NVR/CCTV (เครื่องบันทึกกล้อง)</option>
+              <option value="Self-Service Kiosk">Self-Service Kiosk (ตู้บริการตนเอง)</option>
+              <option value="Android Box (Queue)">Android Box (Queue/จอคิว)</option>
+            </select>
+          </div>
+
+          <!-- Device Name -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">ชื่อเครื่อง (Host Name)</label>
+            <input type="text" id="editFormName" placeholder="เช่น PC-001" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Position -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">ตำแหน่ง / จุดติดตั้ง</label>
+            <input type="text" id="editFormPosition" placeholder="เช่น Counter 1, Notebook Manager" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Branch Name -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">ชื่อสาขา / หน่วยงาน <span class="text-rose-400">*</span></label>
+            <input type="text" id="editFormBranchName" required placeholder="เช่น สาขา 01 (ภาคกลาง)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Branch Code -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">รหัสสาขา (Branch Code)</label>
+            <input type="text" id="editFormBranchCode" placeholder="เช่น BR-001" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Region -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">ภูมิภาค <span class="text-rose-400">*</span></label>
+            <select id="editFormRegion" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+              <option value="ภาคกลาง">ภาคกลาง</option>
+              <option value="ภาคตะวันออก">ภาคตะวันออก</option>
+              <option value="ภาคใต้">ภาคใต้</option>
+              <option value="ภาคเหนือ">ภาคเหนือ</option>
+              <option value="ภาคตะวันออกเฉียงเหนือ">ภาคตะวันออกเฉียงเหนือ</option>
+              <option value="ภาคตะวันตก">ภาคตะวันตก</option>
+              <option value="เคลื่อนที่">เคลื่อนที่ (Mobile Unit)</option>
+            </select>
+          </div>
+
+          <!-- AnyDesk ID -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">AnyDesk ID</label>
+            <input type="text" id="editFormAnydesk" placeholder="เช่น 123456789" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Serial Number -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Serial Number / S/N</label>
+            <input type="text" id="editFormSn" placeholder="เช่น 4ZX12345" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:border-purple-500 outline-none transition">
+          </div>
+
+          <!-- Asset Tag -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">รหัสทรัพย์สิน (Asset Tag)</label>
+            <input type="text" id="editFormAsset" placeholder="เช่น AST-001" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono focus:border-purple-500 outline-none transition">
+          </div>
+        </div>
+
+        <!-- Supervisor -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">ชื่อหัวหน้าศูนย์ / ผู้ดูแล</label>
+          <input type="text" id="editFormSupervisor" placeholder="เช่น John Doe (Supervisor)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition">
+        </div>
+
+        <!-- Details / Note -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">บันทึกเพิ่มเติม / หมายเหตุ</label>
+          <textarea id="editFormDetails" rows="2" placeholder="ระบุข้อมูลเพิ่มเติม..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-purple-500 outline-none transition"></textarea>
+        </div>
+
+        <!-- Form Action Buttons -->
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button type="button" onclick="closeEditDeviceModal()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+            ยกเลิก
+          </button>
+          <button type="submit" id="btnSaveDeviceForm" class="px-5 py-2 text-xs font-semibold rounded-xl bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-600/20 active:scale-95 transition flex items-center gap-2 cursor-pointer">
+            <i data-lucide="save" class="w-4 h-4"></i>
+            <span id="btnSaveDeviceText">บันทึกข้อมูล</span>
+          </button>
+        </div>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- Notification Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Audio element for Down Alert -->
+  <audio id="alertAudio" preload="auto">
+    <source src="data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU..." type="audio/wav">
+  </audio>
+
+  <!-- Application Logic -->
+  <script>
+    // State
+    let allDevices = [];
+    let currentFilters = {
+      region: 'all',
+      branch: 'all',
+      deviceType: 'all',
+      status: 'all',
+      search: ''
+    };
+    let viewMode = 'cards';
+    let soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
+    let refreshTimer = null;
+    let searchDebounceTimer = null;
+    let previousDownCount = null;
+
+    // Helper to format supervisor names with complete ()
+    function formatSupervisor(s) {
+      if (!s) return '';
+      s = String(s).replace(/\s+/g, ' ').trim();
+      if (s.includes('(') && !s.includes(')')) {
+        s = s + ')';
+      }
+      return s;
+    }
+
+    // Update sound toggle button appearance
+    function updateSoundUI() {
+      const btn = document.getElementById('soundToggle');
+      if (!btn) return;
+      if (soundEnabled) {
+        btn.className = 'px-2.5 py-1.5 text-xs rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 flex items-center gap-1.5 transition font-medium cursor-pointer shadow-sm';
+        btn.innerHTML = '<i data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i> <span class="hidden sm:inline">เสียงเตือน:</span> <span class="font-bold">เปิด</span>';
+        btn.title = 'สถานะ: เปิดเสียงเตือน (คลิกเพื่อปิดเสียง)';
+      } else {
+        btn.className = 'px-2.5 py-1.5 text-xs rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 flex items-center gap-1.5 transition font-medium cursor-pointer shadow-sm';
+        btn.innerHTML = '<i data-lucide="volume-x" class="w-4 h-4 text-rose-400"></i> <span class="hidden sm:inline">เสียงเตือน:</span> <span class="font-bold text-rose-400">ปิดเสียง</span>';
+        btn.title = 'สถานะ: ปิดเสียงเตือน (คลิกเพื่อเปิดเสียง)';
+      }
+      lucide.createIcons();
+    }
+
+    // Beep sound generator using Web Audio API for zero-dependency sound alerts
+    function playAlertBeep() {
+      if (!soundEnabled) return;
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime); // A4
+        osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.3); // A5
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+      } catch (e) {
+        console.warn("AudioContext error:", e);
+      }
+    }
+
+    // Initialize application on load
+    window.addEventListener('DOMContentLoaded', async () => {
+      updateSoundUI();
+      lucide.createIcons();
+      await loadData();
+      setupSSE();
+      changeRefreshInterval();
+    });
+
+    // Unified Data Loader (Stats + Devices)
+    async function loadData() {
+      await fetchStats();
+      await fetchDevices();
+    }
+
+    // Fetch Dashboard Stats
+    async function fetchStats() {
+      try {
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+
+        document.getElementById('statTotal').textContent = data.total.toLocaleString();
+        document.getElementById('statOnline').textContent = data.online.toLocaleString();
+        document.getElementById('statDown').textContent = data.down.toLocaleString();
+        document.getElementById('statHealth').textContent = `${data.health_percent}%`;
+        document.getElementById('statHealthBar').style.width = `${data.health_percent}%`;
+        document.getElementById('statLatency').textContent = data.avg_latency > 0 ? data.avg_latency : '--';
+
+        if (data.last_scan && data.last_scan.timestamp) {
+          document.getElementById('statLastScan').textContent = `ล่าสุด: ${data.last_scan.timestamp} (${data.last_scan.duration_sec}s)`;
+        }
+
+        // Check if new host is down and alert
+        if (previousDownCount !== null && data.down > previousDownCount) {
+          playAlertBeep();
+          showToast(`ตรวจพบอุปกรณ์ Down เพิ่มขึ้น! (${data.down} เครื่อง)`, 'error');
+        }
+        previousDownCount = data.down;
+
+        // Populate dropdown options once
+        populateFilterDropdowns(data);
+
+        // Update scanning badge
+        const badge = document.getElementById('scanBadge');
+        if (data.is_scanning) {
+          badge.classList.remove('hidden');
+          badge.classList.add('flex');
+        } else {
+          badge.classList.add('hidden');
+          badge.classList.remove('flex');
+        }
+      } catch (err) {
+        console.error("Failed to fetch stats:", err);
+      }
+    }
+
+    function populateFilterDropdowns(data) {
+      const regionSelect = document.getElementById('regionFilter');
+      if (regionSelect.options.length <= 1 && data.regions) {
+        data.regions.forEach(reg => {
+          const opt = document.createElement('option');
+          opt.value = reg;
+          opt.textContent = reg;
+          regionSelect.appendChild(opt);
+        });
+      }
+
+      const typeSelect = document.getElementById('typeFilter');
+      if (typeSelect.options.length <= 1 && data.device_types) {
+        data.device_types.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t;
+          opt.textContent = t;
+          typeSelect.appendChild(opt);
+        });
+      }
+    }
+
+    // Fetch device list from backend
+    async function fetchDevices() {
+      try {
+        const params = new URLSearchParams();
+        if (currentFilters.region !== 'all') params.append('region', currentFilters.region);
+        if (currentFilters.deviceType !== 'all') params.append('device_type', currentFilters.deviceType);
+        if (currentFilters.status !== 'all') params.append('status', currentFilters.status);
+        if (currentFilters.search) params.append('search', currentFilters.search);
+
+        const res = await fetch(`/api/devices?${params.toString()}`);
+        const data = await res.json();
+        allDevices = data.devices || [];
+
+        renderViews();
+      } catch (err) {
+        console.error("Failed to fetch devices:", err);
+      }
+    }
+
+    // Render depending on view mode
+    function renderViews() {
+      const totalCount = allDevices.length;
+      document.getElementById('filteredCount').textContent = totalCount.toLocaleString();
+
+      const onlineCount = allDevices.filter(d => d.status === 'online').length;
+      const downCount = allDevices.filter(d => d.status === 'down').length;
+      document.getElementById('barOnlineCount').textContent = onlineCount.toLocaleString();
+      document.getElementById('barDownCount').textContent = downCount.toLocaleString();
+
+      const emptyEl = document.getElementById('emptyState');
+      const cardsEl = document.getElementById('branchCardsContainer');
+      const tableEl = document.getElementById('tableContainer');
+
+      if (totalCount === 0) {
+        emptyEl.classList.remove('hidden');
+        cardsEl.classList.add('hidden');
+        tableEl.classList.add('hidden');
+        lucide.createIcons();
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+
+      if (viewMode === 'cards') {
+        cardsEl.classList.remove('hidden');
+        tableEl.classList.add('hidden');
+        renderBranchCards(allDevices);
+      } else {
+        cardsEl.classList.add('hidden');
+        tableEl.classList.remove('hidden');
+        renderTableRows(allDevices);
+      }
+
+      lucide.createIcons();
+    }
+
+    function getDeviceTypeBadge(type) {
+      if (type === 'Workstation PC') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">🖥️ PC</span>';
+      }
+      if (type === 'Manager NB') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-medium">💻 NB</span>';
+      }
+      if (type === 'NVR/CCTV') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">📹 NVR</span>';
+      }
+      if (type === 'Self-Service Kiosk') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-medium">📱 Kiosk</span>';
+      }
+      if (type === 'Network Printer') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">🖨️ Printer</span>';
+      }
+      if (type === 'Card Printer (Fargo)') {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-pink-500/20 text-pink-300 border border-pink-500/30 font-medium">💳 Card</span>';
+      }
+      if (type.includes('Android Box')) {
+        return '<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-teal-500/20 text-teal-300 border border-teal-500/30 font-medium">📺 Android Box</span>';
+      }
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300">${escapeHtml(type)}</span>`;
+    }
+
+    // Render Branch Cards (Groups PC, NB, NVR, Kiosks, Printers under the Branch)
+    function renderBranchCards(devices) {
+      const container = document.getElementById('branchCardsContainer');
+      container.innerHTML = '';
+
+      // Group devices strictly by branch code (or fallback to branch name)
+      const branchMap = {};
+      devices.forEach(d => {
+        const key = d.branch_code || d.branch_name || 'Unknown Branch';
+        if (!branchMap[key]) {
+          branchMap[key] = {
+            branch_key: key,
+            branch_name: d.branch_name || d.branch_code || 'Unknown Branch',
+            branch_code: d.branch_code || '',
+            region: d.region || '',
+            supervisor: d.supervisor || '',
+            devices: []
+          };
+        }
+        // Always prioritize canonical non-numeric branch name
+        const isNumStr = (s) => /^\d+$/.test(String(s || '').trim());
+        if (d.branch_name && !isNumStr(d.branch_name)) {
+          branchMap[key].branch_name = d.branch_name;
+        }
+        if (d.supervisor && !branchMap[key].supervisor) {
+          branchMap[key].supervisor = d.supervisor;
+        }
+        branchMap[key].devices.push(d);
+      });
+
+      Object.values(branchMap).forEach(b => {
+        const total = b.devices.length;
+        const online = b.devices.filter(d => d.status === 'online').length;
+        const down = total - online;
+        const health = Math.round((online / total) * 100);
+
+        // Count breakdown by device type for this branch
+        const pcCount = b.devices.filter(d => d.device_type === 'Workstation PC').length;
+        const nbCount = b.devices.filter(d => d.device_type === 'Manager NB').length;
+        const nvrCount = b.devices.filter(d => d.device_type === 'NVR/CCTV').length;
+        const kioskCount = b.devices.filter(d => d.device_type === 'Self-Service Kiosk').length;
+        const printerCount = b.devices.filter(d => d.device_type.includes('Printer')).length;
+        const queueCount = b.devices.filter(d => d.device_type.includes('Android Box')).length;
+
+        let statusBorderColor = 'border-slate-800';
+        let badgeBg = 'bg-slate-800 text-slate-300';
+        if (down > 0) {
+          statusBorderColor = 'border-rose-900/60';
+          badgeBg = 'bg-rose-500/20 text-rose-400 border border-rose-500/30';
+        } else if (online > 0) {
+          statusBorderColor = 'border-emerald-900/40';
+          badgeBg = 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+        }
+
+        const card = document.createElement('div');
+        card.className = `bg-slate-900/90 border ${statusBorderColor} rounded-2xl p-4 flex flex-col justify-between hover:border-slate-700 transition shadow-lg`;
+
+        card.innerHTML = `
+          <div>
+            <!-- Branch Title Header -->
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div class="min-w-0">
+                <h3 class="font-bold text-base text-white truncate" title="${escapeHtml(b.branch_name)}">
+                  ${escapeHtml(b.branch_name)}
+                </h3>
+                <div class="flex items-center gap-2 text-xs text-slate-400 mt-1">
+                  ${b.branch_code ? `<span class="bg-blue-950 text-blue-300 border border-blue-800/60 px-2 py-0.5 rounded text-[11px] font-mono font-semibold">${escapeHtml(b.branch_code)}</span>` : ''}
+                  <span class="text-slate-400 font-medium">${escapeHtml(b.region)}</span>
+                </div>
+              </div>
+              <span class="px-2.5 py-1 text-xs font-semibold rounded-full shrink-0 ${badgeBg}">
+                ${online}/${total} Online
+              </span>
+            </div>
+
+            <!-- Breakdown Summary Badges (PC, NB, NVR, Kiosk, Printer) -->
+            <div class="flex items-center gap-1.5 flex-wrap my-2.5 text-[11px]">
+              ${pcCount > 0 ? `<span class="bg-blue-500/15 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md font-medium">🖥️ ${pcCount} PC</span>` : ''}
+              ${nbCount > 0 ? `<span class="bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-md font-medium">💻 ${nbCount} NB</span>` : ''}
+              ${nvrCount > 0 ? `<span class="bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-md font-medium">📹 ${nvrCount} NVR</span>` : ''}
+              ${kioskCount > 0 ? `<span class="bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 px-2 py-0.5 rounded-md font-medium">📱 ${kioskCount} Kiosk</span>` : ''}
+              ${printerCount > 0 ? `<span class="bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-md font-medium">🖨️ ${printerCount} Print</span>` : ''}
+              ${queueCount > 0 ? `<span class="bg-teal-500/15 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-md font-medium">📺 ${queueCount} Box</span>` : ''}
+            </div>
+
+            <!-- Health Bar -->
+            <div class="w-full bg-slate-800 rounded-full h-1.5 my-2.5 overflow-hidden">
+              <div class="h-1.5 rounded-full ${down > 0 ? 'bg-gradient-to-r from-emerald-500 to-rose-500' : 'bg-emerald-500'}" style="width: ${health}%"></div>
+            </div>
+
+            ${b.supervisor ? `
+              <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mb-3 bg-slate-950/60 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
+                <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span class="truncate">หัวหน้าศูนย์: ${escapeHtml(formatSupervisor(b.supervisor))}</span>
+              </div>
+            ` : ''}
+
+            <!-- Device List items (PC, NB, NVR, Kiosk, Printer unified) -->
+            <div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+              ${b.devices.map(d => `
+                <div onclick="openDeviceModal(${d.id})" class="flex items-center justify-between gap-2 text-xs p-2 rounded-xl bg-slate-950/60 border border-slate-800/60 hover:bg-slate-800/60 hover:border-blue-500/50 cursor-pointer transition group" title="คลิกเพื่อดูรายละเอียดและเครื่องมือรีโมต/ส่งไฟล์">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0 ${d.status === 'online' ? 'bg-emerald-400' : (d.status === 'down' ? 'bg-rose-500' : 'bg-amber-400')}"></span>
+                    <div class="truncate">
+                      <div class="font-medium text-slate-200 truncate flex items-center gap-1.5 group-hover:text-blue-300 transition">
+                        ${getDeviceTypeBadge(d.device_type)}
+                        <span class="truncate">${escapeHtml(d.device_name)}</span>
+                        ${d.anydesk_id ? `
+                          <span onclick="event.stopPropagation(); copyToClipboard('${escapeHtml(d.anydesk_id)}', 'AnyDesk')" class="cursor-pointer text-[10px] text-amber-400 bg-amber-500/10 px-1 rounded hover:bg-amber-500/20" title="AnyDesk ID: คลิกเพื่อคัดลอก">
+                            AnyDesk: ${escapeHtml(d.anydesk_id)}
+                          </span>
+                        ` : ''}
+                      </div>
+                      <div class="text-[10px] text-slate-500 font-mono mt-0.5">${escapeHtml(d.ip)} • ${escapeHtml(d.position || d.device_type)}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
+                    <span class="text-[10px] font-mono font-medium ${d.status === 'online' ? 'text-emerald-400' : 'text-slate-600'}">
+                      ${d.status === 'online' ? `${d.latency_ms}ms` : 'Down'}
+                    </span>
+                    <button onclick="pingSingleDevice('${d.ip}')" title="ทดสอบ Ping ตอนนี้" class="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 transition">
+                      <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                    </button>
+                    <button onclick="openDeviceModal(${d.id})" title="ดูรายละเอียด & รีโมตส่งไฟล์" class="p-1 rounded-md text-blue-400 hover:text-white hover:bg-blue-600/30 transition">
+                      <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // Render Table Rows
+    function renderTableRows(devices) {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '';
+
+      devices.forEach(d => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-800/50 cursor-pointer transition';
+        tr.onclick = () => openDeviceModal(d.id);
+
+        const isOnline = d.status === 'online';
+        const isDown = d.status === 'down';
+
+        tr.innerHTML = `
+          <td class="py-3 px-4">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold rounded-full ${
+              isOnline ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
+              (isDown ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30' : 'bg-slate-800 text-slate-400')
+            }">
+              <span class="w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-400' : (isDown ? 'bg-rose-400' : 'bg-slate-400')}"></span>
+              ${isOnline ? 'Online' : (isDown ? 'Down' : 'Checking')}
+            </span>
+          </td>
+          <td class="py-3 px-4 font-mono font-medium text-slate-100 flex items-center gap-1.5">
+            <span>${escapeHtml(d.ip)}</span>
+            <button onclick="event.stopPropagation(); copyToClipboard('${escapeHtml(d.ip)}', 'IP')" class="text-slate-500 hover:text-slate-300" title="คัดลอก IP">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+          <td class="py-3 px-4">
+            <div class="font-medium text-slate-200 flex items-center gap-1.5">
+              ${getDeviceTypeBadge(d.device_type)}
+              <span class="truncate">${escapeHtml(d.device_name)}</span>
+            </div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(d.position || '')}</div>
+          </td>
+          <td class="py-3 px-4">
+            <span class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300">${escapeHtml(d.device_type)}</span>
+          </td>
+          <td class="py-3 px-4">
+            <div class="text-slate-200">${escapeHtml(d.branch_name || d.branch_code || '-')}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(d.region || '')}</div>
+          </td>
+          <td class="py-3 px-4 font-mono text-amber-400">
+            ${d.anydesk_id ? `
+              <span onclick="event.stopPropagation(); copyToClipboard('${escapeHtml(d.anydesk_id)}', 'AnyDesk')" class="cursor-pointer hover:underline" title="คลิกเพื่อคัดลอก">
+                ${escapeHtml(d.anydesk_id)}
+              </span>
+            ` : '<span class="text-slate-600">-</span>'}
+          </td>
+          <td class="py-3 px-4 font-mono">
+            ${isOnline ? `<span class="text-emerald-400">${d.latency_ms} ms</span>` : '<span class="text-slate-600">-</span>'}
+          </td>
+          <td class="py-3 px-4 text-slate-400 text-[11px]">
+            ${d.last_checked ? escapeHtml(d.last_checked.split(' ')[1] || d.last_checked) : '-'}
+          </td>
+          <td class="py-3 px-4 text-center" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-center gap-1.5">
+              <button onclick="openDeviceModal(${d.id})" class="px-2 py-1 rounded-lg bg-blue-600/20 text-blue-300 hover:bg-blue-600/40 border border-blue-500/30 transition flex items-center gap-1" title="ดูรายละเอียด & รีโมตส่งไฟล์">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline text-[10px]">รีโมต/ดูข้อมูล</span>
+              </button>
+              <button onclick="pingSingleDevice('${d.ip}')" class="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition" title="ทดสอบ Ping เดี๋ยวนี้">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Ping single device
+    async function pingSingleDevice(ip) {
+      showToast(`กำลังส่ง Ping ทดสอบ ${ip}...`, 'info');
+      try {
+        const res = await fetch(`/api/scan/device/${ip}`, { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          const dev = data.device;
+          showToast(`${ip} [${dev.status.toUpperCase()}] ความหน่วง: ${dev.latency_ms}ms`, dev.status === 'online' ? 'success' : 'error');
+          // Update device in local array and re-render
+          const idx = allDevices.findIndex(d => d.ip === ip);
+          if (idx !== -1) {
+            allDevices[idx] = dev;
+            renderViews();
+          }
+          fetchStats();
+        }
+      } catch (e) {
+        showToast(`เกิดข้อผิดพลาดในการ Ping ${ip}`, 'error');
+      }
+    }
+
+    // Scan All Devices Trigger
+    async function triggerScanAll() {
+      const btn = document.getElementById('btnScanAll');
+      btn.disabled = true;
+      btn.classList.add('opacity-50');
+      showToast('เริ่มการสแกนทุกสาขาแบบขนาน...', 'info');
+
+      try {
+        const res = await fetch('/api/scan', { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'started') {
+          document.getElementById('scanBadge').classList.remove('hidden');
+          document.getElementById('scanBadge').classList.add('flex');
+        } else if (data.status === 'already_running') {
+          showToast('กำลังมีการสแกนอยู่แล้วในระบบ', 'warning');
+        }
+      } catch (err) {
+        showToast('ไม่สามารถเริ่มสแกนได้', 'error');
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.classList.remove('opacity-50');
+        }, 3000);
+      }
+    }
+
+    // SSE Connection for live push events
+    function setupSSE() {
+      try {
+        const evtSource = new EventSource('/api/stream');
+        evtSource.onmessage = function(e) {
+          try {
+            const data = JSON.parse(e.data);
+            if (data.type === 'scan_completed') {
+              showToast(`สแกนเสร็จสมบูรณ์ (${data.summary.online} Online / ${data.summary.down} Down)`, 'success');
+              fetchStats();
+              fetchDevices();
+            }
+          } catch (err) {
+            console.error("SSE parse error:", err);
+          }
+        };
+        evtSource.onerror = function() {
+          evtSource.close();
+          setTimeout(setupSSE, 10000); // Reconnect after 10s
+        };
+      } catch (err) {
+        console.warn("SSE not supported or failed:", err);
+      }
+    }
+
+    // Filter Handlers
+    function applyFilters() {
+      currentFilters.region = document.getElementById('regionFilter').value;
+      currentFilters.deviceType = document.getElementById('typeFilter').value;
+      fetchDevices();
+    }
+
+    function setStatusFilter(status) {
+      currentFilters.status = status;
+      ['all', 'online', 'down'].forEach(s => {
+        const btn = document.getElementById(`statusBtn_${s}`);
+        if (s === status) {
+          btn.className = 'px-2.5 py-1 rounded-lg font-medium bg-blue-600 text-white transition';
+        } else {
+          btn.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition';
+        }
+      });
+      fetchDevices();
+    }
+
+    function quickFilter(key, val) {
+      if (key === 'type') {
+        document.getElementById('typeFilter').value = val;
+        currentFilters.deviceType = val;
+      }
+      fetchDevices();
+    }
+
+    function handleSearchDebounce() {
+      clearTimeout(searchDebounceTimer);
+      const val = document.getElementById('searchInput').value.trim();
+      document.getElementById('clearSearchBtn').classList.toggle('hidden', val.length === 0);
+      searchDebounceTimer = setTimeout(() => {
+        currentFilters.search = val;
+        fetchDevices();
+      }, 300);
+    }
+
+    function clearSearch() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+      currentFilters.search = '';
+      fetchDevices();
+    }
+
+    function resetAllFilters() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+      document.getElementById('regionFilter').value = 'all';
+      document.getElementById('typeFilter').value = 'all';
+      currentFilters = { region: 'all', branch: 'all', deviceType: 'all', status: 'all', search: '' };
+      setStatusFilter('all');
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      const cardsBtn = document.getElementById('viewMode_cards');
+      const tableBtn = document.getElementById('viewMode_table');
+      if (mode === 'cards') {
+        cardsBtn.className = 'p-1.5 rounded-lg bg-slate-800 text-blue-400';
+        tableBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-white';
+      } else {
+        tableBtn.className = 'p-1.5 rounded-lg bg-slate-800 text-blue-400';
+        cardsBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-white';
+      }
+      renderViews();
+    }
+
+    function changeRefreshInterval() {
+      clearInterval(refreshTimer);
+      const ms = parseInt(document.getElementById('refreshInterval').value);
+      if (ms > 0) {
+        refreshTimer = setInterval(() => {
+          fetchStats();
+          fetchDevices();
+        }, ms);
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem('soundEnabled', soundEnabled ? 'true' : 'false');
+      updateSoundUI();
+      if (soundEnabled) {
+        showToast('เปิดเสียงแจ้งเตือนเมื่อเครื่อง Down เรียบร้อย', 'info');
+        playAlertBeep();
+      } else {
+        showToast('ปิดเสียงแจ้งเตือน (Mute) เรียบร้อย', 'warning');
+      }
+    }
+
+    // Utility: Copy to clipboard with robust fallback for non-secure HTTP contexts (e.g. http://localhost:8080)
+    function copyToClipboard(text, label = 'ข้อมูล') {
+      if (text === undefined || text === null || text === '') {
+        showToast(`ไม่มีข้อมูลสำหรับคัดลอก`, 'warning');
+        return false;
+      }
+      const str = String(text).trim();
+
+      // Fallback function using textarea + execCommand
+      const useExecCommand = () => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = str;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.top = '-9999px';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          const successful = document.execCommand('copy');
+          document.body.removeChild(ta);
+          if (successful) {
+            showToast(`คัดลอก ${label}: ${str} เรียบร้อย`, 'success');
+            return true;
+          }
+        } catch (err) {
+          console.error('execCommand copy failed:', err);
+        }
+        prompt(`กรุณากด Ctrl+C เพื่อคัดลอก ${label}:`, str);
+        return false;
+      };
+
+      // Try modern navigator.clipboard only if available in a secure context
+      if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(str).then(() => {
+          showToast(`คัดลอก ${label}: ${str} เรียบร้อย`, 'success');
+        }).catch((err) => {
+          console.warn('navigator.clipboard failed, falling back:', err);
+          useExecCommand();
+        });
+      } else {
+        useExecCommand();
+      }
+      return true;
+    }
+
+    // Utility: Toast notification
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      let border = 'border-slate-700 bg-slate-900 text-slate-200';
+      if (type === 'success') border = 'border-emerald-600/40 bg-emerald-950/90 text-emerald-200';
+      if (type === 'error') border = 'border-rose-600/50 bg-rose-950/90 text-rose-200';
+      if (type === 'warning') border = 'border-amber-600/40 bg-amber-950/90 text-amber-200';
+
+      toast.className = `p-3 rounded-xl border text-xs shadow-2xl backdrop-blur transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto flex items-center justify-between gap-3 ${border}`;
+      toast.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    // ==========================================
+    // Device Details & Remote Connection Modal
+    // ==========================================
+    let currentModalDevice = null;
+
+    async function openDeviceModal(deviceId) {
+      try {
+        let dev = allDevices.find(d => d.id === deviceId);
+        if (!dev) {
+          const res = await fetch(`/api/devices/${deviceId}`);
+          dev = await res.json();
+        }
+        if (!dev) return;
+
+        currentModalDevice = dev;
+
+        // Set Title & Header
+        document.getElementById('modalDeviceName').textContent = `${dev.device_name || 'Device'} (${dev.position || dev.device_type})`;
+        document.getElementById('modalTypeBadge').textContent = dev.device_type;
+        document.getElementById('modalBranchSubtitle').textContent = `${dev.branch_code || '-'} • ${dev.branch_name || '-'} • ${dev.region || '-'}`;
+
+        // Status badge
+        const isOnline = dev.status === 'online';
+        const isDown = dev.status === 'down';
+        const stBadge = document.getElementById('modalStatusBadge');
+        if (isOnline) {
+          stBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+          stBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Online (${dev.latency_ms} ms)`;
+        } else if (isDown) {
+          stBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30';
+          stBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> Down`;
+        } else {
+          stBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-800 text-slate-400';
+          stBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Unknown`;
+        }
+
+        // Change Header Type Icon
+        const typeIconEl = document.getElementById('modalTypeIcon');
+        let iconName = 'monitor';
+        let iconColor = 'text-blue-400 bg-blue-500/15 border-blue-500/20';
+        if (dev.device_type === 'Manager NB') { iconName = 'laptop'; iconColor = 'text-indigo-400 bg-indigo-500/15 border-indigo-500/20'; }
+        else if (dev.device_type === 'NVR/CCTV') { iconName = 'video'; iconColor = 'text-amber-400 bg-amber-500/15 border-amber-500/20'; }
+        else if (dev.device_type === 'Self-Service Kiosk') { iconName = 'touchpad'; iconColor = 'text-cyan-400 bg-cyan-500/15 border-cyan-500/20'; }
+        else if (dev.device_type.includes('Printer')) { iconName = 'printer'; iconColor = 'text-purple-400 bg-purple-500/15 border-purple-500/20'; }
+        else if (dev.device_type.includes('Android Box')) { iconName = 'tv'; iconColor = 'text-teal-400 bg-teal-500/15 border-teal-500/20'; }
+        typeIconEl.className = `p-2.5 sm:p-3 rounded-2xl border shrink-0 ${iconColor}`;
+        typeIconEl.innerHTML = `<i data-lucide="${iconName}" class="w-6 h-6"></i>`;
+
+        // Section 1: Remote Tools
+        // AnyDesk
+        const anydeskBadge = document.getElementById('modalAnydeskBadge');
+        const btnAnydeskLaunch = document.getElementById('modalBtnAnydeskLaunch');
+        const btnAnydeskCopy = document.getElementById('modalBtnAnydeskCopy');
+
+        if (dev.anydesk_id) {
+          anydeskBadge.textContent = dev.anydesk_id;
+          btnAnydeskLaunch.disabled = false;
+          btnAnydeskLaunch.classList.remove('opacity-50', 'cursor-not-allowed');
+          btnAnydeskCopy.disabled = false;
+        } else {
+          anydeskBadge.textContent = 'ไม่มีข้อมูล';
+          btnAnydeskLaunch.disabled = true;
+          btnAnydeskLaunch.classList.add('opacity-50', 'cursor-not-allowed');
+          btnAnydeskCopy.disabled = true;
+        }
+
+        // RDP
+        const btnRdp = document.getElementById('modalBtnRdpDownload');
+        btnRdp.href = `/api/devices/${dev.id}/rdp`;
+
+        // SMB Share Path
+        document.getElementById('modalSmbPathDisplay').textContent = `\\\\${dev.ip}\\c$`;
+
+        // Reset Port Probing Badges
+        ['7070', '445', '3389', '80', '9100'].forEach(p => {
+          const el = document.getElementById(`portStatus_${p}`);
+          if (el) {
+            el.className = 'text-xs font-bold text-slate-500';
+            el.textContent = '--';
+          }
+        });
+
+        // Section 3: Specs
+        document.getElementById('modalSpecIp').textContent = dev.ip || '-';
+        document.getElementById('modalSpecPos').textContent = dev.position || '-';
+        document.getElementById('modalSpecAsset').textContent = dev.asset_tag || '-';
+        document.getElementById('modalSpecSn').textContent = dev.serial_number || '-';
+        document.getElementById('modalSpecBranch').textContent = `${dev.branch_name || '-'} (${dev.branch_code || '-'})`;
+        document.getElementById('modalSpecRegion').textContent = dev.region || '-';
+        document.getElementById('modalSpecSupervisor').textContent = formatSupervisor(dev.supervisor) || '-';
+        document.getElementById('modalSpecUptime').textContent = `${dev.uptime_percent || 100}% (${dev.successful_checks || 0}/${dev.total_checks || 0} ครั้ง)`;
+
+        // Show Modal
+        const modalEl = document.getElementById('deviceModal');
+        modalEl.classList.remove('hidden');
+        modalEl.classList.add('flex');
+        lucide.createIcons();
+      } catch (err) {
+        console.error('Failed to open device modal:', err);
+      }
+    }
+
+    function closeDeviceModal() {
+      const modalEl = document.getElementById('deviceModal');
+      modalEl.classList.add('hidden');
+      modalEl.classList.remove('flex');
+    }
+
+    // Launch AnyDesk client directly
+    async function launchAnydesk() {
+      if (currentModalDevice && currentModalDevice.anydesk_id) {
+        const cleanId = String(currentModalDevice.anydesk_id).replace(/\s+/g, '');
+        showToast(`กำลังเปิด AnyDesk: ${cleanId}`, 'success');
+        window.location.href = `anydesk:${cleanId}`;
+      } else {
+        showToast('เครื่องนี้ไม่มีข้อมูล AnyDesk ID', 'warning');
+      }
+    }
+
+    function copyDeviceName() {
+      if (currentModalDevice && currentModalDevice.device_name) {
+        copyToClipboard(currentModalDevice.device_name, 'ชื่อเครื่อง');
+      } else {
+        showToast('ไม่มีข้อมูลชื่อเครื่อง', 'warning');
+      }
+    }
+
+    function copyAnydeskId() {
+      if (currentModalDevice && currentModalDevice.anydesk_id) {
+        copyToClipboard(currentModalDevice.anydesk_id, 'AnyDesk ID');
+      }
+    }
+
+    function copyRdpCmd() {
+      if (currentModalDevice) {
+        copyToClipboard(`mstsc /v:${currentModalDevice.ip}`, 'คำสั่ง Remote Desktop (mstsc)');
+      }
+    }
+
+    function copySmbPath() {
+      if (currentModalDevice) {
+        copyToClipboard(`\\\\${currentModalDevice.ip}\\c$`, 'Path แชร์ไฟล์ Windows (SMB)');
+      }
+    }
+
+    // Probe Ports for this device
+    async function probeModalPorts() {
+      if (!currentModalDevice) return;
+      const btn = document.getElementById('modalBtnProbePorts');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="w-3.5 h-3.5 rounded-full border-2 border-amber-300 border-t-transparent animate-spin inline-block"></span> กำลังตรวจ...';
+
+      try {
+        const res = await fetch(`/api/devices/${currentModalDevice.id}/probe-ports`, { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'ok' && data.ports) {
+          data.ports.forEach(p => {
+            const el = document.getElementById(`portStatus_${p.port}`);
+            if (el) {
+              if (p.open) {
+                el.className = 'text-xs font-bold text-emerald-400 flex items-center justify-center gap-1';
+                el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> เปิด (${p.latency_ms}ms)`;
+              } else {
+                el.className = 'text-xs font-medium text-slate-500';
+                el.textContent = 'ปิด / ไม่ตอบรับ';
+              }
+            }
+          });
+          showToast('ตรวจสอบพอร์ตบริการเรียบร้อย', 'success');
+        }
+      } catch (err) {
+        showToast('ไม่สามารถตรวจสอบพอร์ตได้', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="radar" class="w-3.5 h-3.5"></i> ตรวจสอบพอร์ตเดี๋ยวนี้';
+        lucide.createIcons();
+      }
+    }
+
+    // Ping Detailed
+    async function pingModalDetailed() {
+      if (!currentModalDevice) return;
+      const btn = document.getElementById('modalBtnPingDetailed');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="w-3.5 h-3.5 rounded-full border-2 border-blue-400 border-t-transparent animate-spin inline-block"></span> กำลัง Ping 3 ครั้ง...';
+
+      try {
+        const res = await fetch(`/api/devices/${currentModalDevice.id}/ping-detailed`, { method: 'POST' });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          if (data.is_online) {
+            showToast(`${data.ip} เชื่อมต่อสำเร็จ! ความหน่วงเฉลี่ย: ${data.latency_ms} ms (${data.latencies.join(', ')} ms)`, 'success');
+            const stBadge = document.getElementById('modalStatusBadge');
+            stBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+            stBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Online (${data.latency_ms} ms)`;
+          } else {
+            showToast(`${data.ip} เครื่องปลายทางไม่ตอบรับ (Down / Request Timeout)`, 'error');
+            const stBadge = document.getElementById('modalStatusBadge');
+            stBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30';
+            stBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> Down`;
+          }
+        }
+      } catch (err) {
+        showToast('เกิดข้อผิดพลาดในการส่งคำสั่ง Ping', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> ทดสอบ Ping 3 ครั้ง';
+        lucide.createIcons();
+      }
+    }
+
+    // Copy Summary Markdown Text for Line / Ticket
+    function copyModalSummary() {
+      if (!currentModalDevice) return;
+      const d = currentModalDevice;
+      const text = `📋 [Network IT Asset Report]
+• ชื่ออุปกรณ์: ${d.device_name || '-'} (${d.position || '-'})
+• ประเภท: ${d.device_type}
+• สาขา: ${d.branch_name} (${d.branch_code || '-'}) - ${d.region}
+• IP Address: ${d.ip}
+• AnyDesk ID: ${d.anydesk_id || 'ไม่มี'}
+• Service Tag / SN: ${d.serial_number || '-'}
+• รหัสทรัพย์สิน: ${d.asset_tag || '-'}
+• หัวหน้าศูนย์: ${formatSupervisor(d.supervisor) || '-'}
+• สถานะปัจจุบัน: ${d.status.toUpperCase()} (${d.latency_ms > 0 ? d.latency_ms + 'ms' : 'Down'})
+• ตรวจสอบล่าสุด: ${d.last_checked || '-'}`;
+      copyToClipboard(text, 'ข้อมูลสรุปอุปกรณ์สำหรับส่งงาน');
+    }
+
+    // Close modal on Escape key press or clicking outside
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const editModal = document.getElementById('editDeviceModal');
+        if (editModal && !editModal.classList.contains('hidden')) {
+          closeEditDeviceModal();
+          return;
+        }
+        const adminModal = document.getElementById('adminModal');
+        if (adminModal && !adminModal.classList.contains('hidden')) {
+          closeAdminModal();
+          return;
+        }
+        closeDeviceModal();
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      const modalEl = document.getElementById('deviceModal');
+      if (e.target === modalEl) closeDeviceModal();
+      const adminModal = document.getElementById('adminModal');
+      if (e.target === adminModal) closeAdminModal();
+      const editModal = document.getElementById('editDeviceModal');
+      if (e.target === editModal) closeEditDeviceModal();
+      const exportContainer = document.getElementById('exportDropdownContainer');
+      if (exportContainer && !exportContainer.contains(e.target)) closeExportDropdown();
+    });
+
+    // ==========================================
+    // ADMIN CONTROL CENTER LOGIC
+    // ==========================================
+    let selectedExcelFile = null;
+    let adminSearchTimer = null;
+    let adminDevicesCache = [];
+
+    function openAdminModal(defaultTab = 'import') {
+      const modal = document.getElementById('adminModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      switchAdminTab(defaultTab);
+      lucide.createIcons();
+    }
+
+    function openImportModal() {
+      openAdminModal('import');
+    }
+
+    function toggleExportDropdown(event) {
+      if (event) event.stopPropagation();
+      const menu = document.getElementById('exportDropdownMenu');
+      if (menu) {
+        menu.classList.toggle('hidden');
+        lucide.createIcons();
+      }
+    }
+
+    function closeExportDropdown() {
+      const menu = document.getElementById('exportDropdownMenu');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    async function downloadStandardTemplate(event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      closeExportDropdown();
+
+      try {
+        const res = await fetch('/api/template/download');
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'Device_Import_Template.csv';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+          showToast('ดาวน์โหลดแม่แบบ Template เรียบร้อย', 'success');
+          return;
+        }
+      } catch (err) {
+        console.warn('Backend download failed, generating client-side fallback:', err);
+      }
+
+      // Client-side fallback generator (Guaranteed zero-404 even if container is not restarted yet)
+      const templateCsv = "\ufeff" +
+        "IP Address*,ประเภทอุปกรณ์ (Device Type)*,ชื่ออุปกรณ์ (Device Name),ตำแหน่ง (Position),รหัสสาขา (Branch Code),ชื่อสาขา (Branch Name)*,ภูมิภาค (Region)*,AnyDesk ID,Serial Number (S/N),รหัสทรัพย์สิน (Asset Tag),หัวหน้าศูนย์ / ผู้ดูแล (Supervisor),หมายเหตุ (Details)\n" +
+        "10.10.1.10,Workstation PC,PC-001,Counter 1,BR-001,Branch 01 (Central),Central,123456789,SN10001,AST-0001,John Doe (Supervisor),Front-office Counter Workstation\n" +
+        "10.10.1.20,Manager NB,NB-001,Notebook Manager,BR-001,Branch 01 (Central),Central,123456790,SN10002,AST-0002,John Doe (Supervisor),Branch Manager Notebook\n" +
+        "10.10.2.10,Network Printer,Printer-01,Counter Area,BR-001,Branch 01 (Central),Central,,,AST-0003,John Doe (Supervisor),Office Network Laser Printer\n" +
+        "10.10.2.11,Card Printer (Fargo),CardPrinter-01,Card Printing Unit,BR-001,Branch 01 (Central),Central,,HDP-9872,,John Doe (Supervisor),ID Card Production Printer\n" +
+        "10.10.3.10,NVR/CCTV,NVR-01,Security Room,BR-001,Branch 01 (Central),Central,,,,John Doe (Supervisor),Branch Security CCTV Recorder\n" +
+        "10.10.4.10,Self-Service Kiosk,Kiosk-01,Self-Service Lobby,BR-001,Branch 01 (Central),Central,123456791,,,John Doe (Supervisor),Customer Self-Service Kiosk\n" +
+        "10.10.4.11,Android Box (Queue),QueueBox-01,Display Screen 1,BR-001,Branch 01 (Central),Central,,,,John Doe (Supervisor),Public Queue Display Unit\n";
+
+      const blob = new Blob([templateCsv], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Device_Import_Template.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      showToast('ดาวน์โหลดแม่แบบ Template เรียบร้อย', 'success');
+    }
+
+    function closeAdminModal() {
+      const modal = document.getElementById('adminModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function switchAdminTab(tab) {
+      const btnImport = document.getElementById('adminTabBtnImport');
+      const btnDevices = document.getElementById('adminTabBtnDevices');
+      const contentImport = document.getElementById('adminTabContentImport');
+      const contentDevices = document.getElementById('adminTabContentDevices');
+
+      if (tab === 'import') {
+        btnImport.className = 'py-3 px-3 border-b-2 border-purple-500 text-purple-300 flex items-center gap-2 transition cursor-pointer font-semibold';
+        btnDevices.className = 'py-3 px-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition cursor-pointer font-semibold';
+        contentImport.classList.remove('hidden');
+        contentDevices.classList.add('hidden');
+      } else {
+        btnDevices.className = 'py-3 px-3 border-b-2 border-purple-500 text-purple-300 flex items-center gap-2 transition cursor-pointer font-semibold';
+        btnImport.className = 'py-3 px-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 transition cursor-pointer font-semibold';
+        contentDevices.classList.remove('hidden');
+        contentImport.classList.add('hidden');
+        loadAdminDeviceTable();
+      }
+      lucide.createIcons();
+    }
+
+    // Handle File Selection
+    function handleExcelFileSelected(event) {
+      const file = event.target.files[0];
+      const nameDisplay = document.getElementById('excelFileNameDisplay');
+      const uploadBtn = document.getElementById('btnUploadExcel');
+
+      if (file) {
+        selectedExcelFile = file;
+        nameDisplay.textContent = `ไฟล์ที่เลือก: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+        nameDisplay.className = 'text-xs font-semibold text-emerald-400';
+        uploadBtn.disabled = false;
+      } else {
+        selectedExcelFile = null;
+        nameDisplay.textContent = 'คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่';
+        nameDisplay.className = 'text-xs font-semibold text-slate-200';
+        uploadBtn.disabled = true;
+      }
+    }
+
+    // Submit Import Excel
+    async function submitImportExcel() {
+      if (!selectedExcelFile) return;
+      const uploadBtn = document.getElementById('btnUploadExcel');
+      const btnText = document.getElementById('btnUploadExcelText');
+      const statusBox = document.getElementById('importStatusBox');
+
+      uploadBtn.disabled = true;
+      btnText.textContent = 'กำลังอัปโหลดและประมวลผลข้อมูล...';
+      statusBox.classList.add('hidden');
+
+      const formData = new FormData();
+      formData.append('file', selectedExcelFile);
+
+      try {
+        const res = await fetch('/api/admin/import-excel', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+
+        if (res.ok && data.status === 'ok') {
+          statusBox.className = 'p-3 rounded-xl text-xs bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+          statusBox.textContent = `✅ ${data.message}`;
+          statusBox.classList.remove('hidden');
+          showToast(data.message, 'success');
+          // Reload dashboard data
+          await loadData();
+          if (!document.getElementById('adminTabContentDevices').classList.contains('hidden')) {
+            loadAdminDeviceTable();
+          }
+        } else {
+          throw new Error(data.message || 'นำเข้าข้อมูลไม่สำเร็จ');
+        }
+      } catch (err) {
+        statusBox.className = 'p-3 rounded-xl text-xs bg-rose-500/15 border border-rose-500/30 text-rose-300';
+        statusBox.textContent = `❌ ${err.message}`;
+        statusBox.classList.remove('hidden');
+        showToast(err.message, 'error');
+      } finally {
+        uploadBtn.disabled = false;
+        btnText.textContent = 'อัปโหลดและนำเข้าข้อมูลทันที';
+      }
+    }
+
+    // Re-sync Server Excel
+    async function triggerServerReSync() {
+      const statusBox = document.getElementById('syncStatusBox');
+      statusBox.className = 'p-3 rounded-xl text-xs bg-blue-500/15 border border-blue-500/30 text-blue-300';
+      statusBox.textContent = 'กำลังอ่านไฟล์ Master จากเครื่องเซิร์ฟเวอร์...';
+      statusBox.classList.remove('hidden');
+
+      try {
+        const res = await fetch('/api/sync-excel', { method: 'POST' });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          statusBox.className = 'p-3 rounded-xl text-xs bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+          statusBox.textContent = `✅ ซิงก์ข้อมูลสำเร็จ (โหลดอุปกรณ์ ${data.imported_count} เครื่อง)`;
+          showToast(`ซิงก์สำเร็จ ${data.imported_count} เครื่อง`, 'success');
+          await loadData();
+        } else {
+          throw new Error(data.message || 'ซิงก์ข้อมูลไม่สำเร็จ');
+        }
+      } catch (err) {
+        statusBox.className = 'p-3 rounded-xl text-xs bg-rose-500/15 border border-rose-500/30 text-rose-300';
+        statusBox.textContent = `❌ ${err.message}`;
+        showToast(err.message, 'error');
+      }
+    }
+
+    // Load Admin Devices Table
+    async function loadAdminDeviceTable() {
+      const tbody = document.getElementById('adminDeviceTableBody');
+      const countEl = document.getElementById('adminDeviceCount');
+      const query = (document.getElementById('adminDeviceSearchInput').value || '').trim();
+
+      tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500"><i data-lucide="loader-2" class="w-5 h-5 animate-spin mx-auto mb-2 text-purple-400"></i>กำลังโหลดข้อมูล...</td></tr>';
+      lucide.createIcons();
+
+      try {
+        const res = await fetch(`/api/devices?search=${encodeURIComponent(query)}`);
+        const data = await res.json();
+        const devices = data.devices || [];
+        adminDevicesCache = devices;
+        countEl.textContent = `แสดง ${devices.length} รายการ`;
+
+        if (devices.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500">ไม่พบข้อมูลอุปกรณ์ที่ตรงกับการค้นหา</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = devices.map(d => `
+          <tr class="hover:bg-slate-900/60 transition group">
+            <td class="py-2.5 px-3.5">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/60">
+                ${d.device_type}
+              </span>
+            </td>
+            <td class="py-2.5 px-3.5 font-mono font-bold text-slate-200">${d.ip}</td>
+            <td class="py-2.5 px-3.5">
+              <div class="font-medium text-slate-200">${d.device_name || '-'}</div>
+              <div class="text-[10px] text-slate-400">${d.position || '-'}</div>
+            </td>
+            <td class="py-2.5 px-3.5">
+              <div class="font-medium text-slate-300 truncate max-w-[150px]">${d.branch_name || '-'}</div>
+              <div class="text-[10px] text-slate-500">${d.region || '-'}</div>
+            </td>
+            <td class="py-2.5 px-3.5 font-mono text-amber-300">${d.anydesk_id || '-'}</td>
+            <td class="py-2.5 px-3.5 text-slate-400">${formatSupervisor(d.supervisor) || '-'}</td>
+            <td class="py-2.5 px-3.5 text-right space-x-1.5 whitespace-nowrap">
+              <button onclick="openEditDeviceModal(${d.id})" title="แก้ไขข้อมูล" class="p-1.5 rounded-lg bg-slate-800 hover:bg-purple-600/30 text-purple-300 transition cursor-pointer">
+                <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="deleteDeviceFromAdmin(${d.id}, '${d.ip} - ${d.device_name || d.device_type}')" title="ลบอุปกรณ์" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/30 text-rose-400 transition cursor-pointer">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('');
+
+        lucide.createIcons();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-rose-400">เกิดข้อผิดพลาดในการโหลดข้อมูล: ${err.message}</td></tr>`;
+      }
+    }
+
+    function debounceAdminSearch() {
+      clearTimeout(adminSearchTimer);
+      adminSearchTimer = setTimeout(() => {
+        loadAdminDeviceTable();
+      }, 300);
+    }
+
+    // Open Add Device Modal
+    function openAddDeviceModal() {
+      document.getElementById('editFormId').value = '';
+      document.getElementById('editFormTitle').textContent = 'เพิ่มอุปกรณ์ใหม่ (Add Device)';
+      document.getElementById('editFormSubtitle').textContent = 'กรอกข้อมูลสเปกเพื่อลงทะเบียนอุปกรณ์ใหม่เข้าสู่ระบบ';
+      document.getElementById('btnSaveDeviceText').textContent = 'เพิ่มอุปกรณ์';
+
+      document.getElementById('editFormIp').value = '';
+      document.getElementById('editFormType').value = 'Workstation PC';
+      document.getElementById('editFormName').value = '';
+      document.getElementById('editFormPosition').value = '';
+      document.getElementById('editFormBranchName').value = '';
+      document.getElementById('editFormBranchCode').value = '';
+      document.getElementById('editFormRegion').value = 'ภาคกลาง';
+      document.getElementById('editFormAnydesk').value = '';
+      document.getElementById('editFormSn').value = '';
+      document.getElementById('editFormAsset').value = '';
+      document.getElementById('editFormSupervisor').value = '';
+      document.getElementById('editFormDetails').value = '';
+
+      const modal = document.getElementById('editDeviceModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    // Open Edit Device Modal from Admin Table
+    async function openEditDeviceModal(deviceId) {
+      try {
+        const res = await fetch(`/api/devices/${deviceId}`);
+        const dev = await res.json();
+        populateEditForm(dev);
+      } catch (err) {
+        showToast('ไม่สามารถดึงข้อมูลอุปกรณ์ได้: ' + err.message, 'error');
+      }
+    }
+
+    // Open Edit Device Modal from Device Detail Modal
+    function openEditFromDetailModal() {
+      if (!currentModalDevice) return;
+      closeDeviceModal();
+      populateEditForm(currentModalDevice);
+    }
+
+    function populateEditForm(dev) {
+      document.getElementById('editFormId').value = dev.id || '';
+      document.getElementById('editFormTitle').textContent = `แก้ไขข้อมูล: ${dev.device_name || dev.ip}`;
+      document.getElementById('editFormSubtitle').textContent = `รหัส ID: ${dev.id} | สาขา: ${dev.branch_name || '-'}`;
+      document.getElementById('btnSaveDeviceText').textContent = 'บันทึกข้อมูล';
+
+      document.getElementById('editFormIp').value = dev.ip || '';
+      document.getElementById('editFormType').value = dev.device_type || 'Workstation PC';
+      document.getElementById('editFormName').value = dev.device_name || '';
+      document.getElementById('editFormPosition').value = dev.position || '';
+      document.getElementById('editFormBranchName').value = dev.branch_name || '';
+      document.getElementById('editFormBranchCode').value = dev.branch_code || '';
+      document.getElementById('editFormRegion').value = dev.region || 'ภาคกลาง';
+      document.getElementById('editFormAnydesk').value = dev.anydesk_id || '';
+      document.getElementById('editFormSn').value = dev.serial_number || '';
+      document.getElementById('editFormAsset').value = dev.asset_tag || '';
+      document.getElementById('editFormSupervisor').value = formatSupervisor(dev.supervisor) || '';
+      document.getElementById('editFormDetails').value = dev.details || '';
+
+      const modal = document.getElementById('editDeviceModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeEditDeviceModal() {
+      const modal = document.getElementById('editDeviceModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    // Handle Form Submit (Create or Update)
+    async function handleDeviceFormSubmit(e) {
+      e.preventDefault();
+      const saveBtn = document.getElementById('btnSaveDeviceForm');
+      const btnText = document.getElementById('btnSaveDeviceText');
+      const deviceId = document.getElementById('editFormId').value;
+      const isEdit = Boolean(deviceId);
+
+      const payload = {
+        ip: document.getElementById('editFormIp').value.trim(),
+        device_type: document.getElementById('editFormType').value,
+        device_name: document.getElementById('editFormName').value.trim(),
+        position: document.getElementById('editFormPosition').value.trim(),
+        branch_name: document.getElementById('editFormBranchName').value.trim(),
+        branch_code: document.getElementById('editFormBranchCode').value.trim(),
+        region: document.getElementById('editFormRegion').value,
+        anydesk_id: document.getElementById('editFormAnydesk').value.trim(),
+        serial_number: document.getElementById('editFormSn').value.trim(),
+        asset_tag: document.getElementById('editFormAsset').value.trim(),
+        supervisor: document.getElementById('editFormSupervisor').value.trim(),
+        details: document.getElementById('editFormDetails').value.trim()
+      };
+
+      saveBtn.disabled = true;
+      btnText.textContent = 'กำลังบันทึก...';
+
+      try {
+        const url = isEdit ? `/api/admin/devices/${deviceId}` : '/api/admin/devices';
+        const method = isEdit ? 'PUT' : 'POST';
+
+        const res = await fetch(url, {
+          method: method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (res.ok && data.status === 'ok') {
+          showToast(isEdit ? 'อัปเดตข้อมูลอุปกรณ์เรียบร้อย' : 'เพิ่มอุปกรณ์ใหม่เรียบร้อย', 'success');
+          closeEditDeviceModal();
+          await loadData();
+          if (!document.getElementById('adminTabContentDevices').classList.contains('hidden')) {
+            loadAdminDeviceTable();
+          }
+        } else {
+          throw new Error(data.message || 'บันทึกข้อมูลไม่สำเร็จ');
+        }
+      } catch (err) {
+        showToast('เกิดข้อผิดพลาด: ' + err.message, 'error');
+      } finally {
+        saveBtn.disabled = false;
+        btnText.textContent = isEdit ? 'บันทึกข้อมูล' : 'เพิ่มอุปกรณ์';
+      }
+    }
+
+    // Delete Device
+    async function deleteDeviceFromAdmin(deviceId, label) {
+      if (!confirm(`คุณแน่ใจหรือไม่ว่าต้องการลบอุปกรณ์:\n${label}\nออกจากระบบอย่างถาวร?`)) {
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/admin/devices/${deviceId}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          showToast('ลบอุปกรณ์เรียบร้อยแล้ว', 'success');
+          await loadData();
+          loadAdminDeviceTable();
+        } else {
+          throw new Error(data.message || 'ลบอุปกรณ์ไม่สำเร็จ');
+        }
+      } catch (err) {
+        showToast('เกิดข้อผิดพลาดในการลบ: ' + err.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

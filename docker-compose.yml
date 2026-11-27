@@ -1,0 +1,44 @@
+services:
+  network-monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: network-monitor
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8085}:8080"
+    cap_add:
+      - NET_RAW
+    networks:
+      - monitor-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+    environment:
+      - SCAN_INTERVAL=60          # Auto-scan interval (seconds)
+      - MAX_CONCURRENCY=100       # Maximum concurrent ping probes
+      - PING_TIMEOUT=1.5          # Timeout per target (seconds)
+      - DEMO_MODE=false           # Set to true for offline demo mode
+      - DB_PATH=/app/data/monitor.db
+      - EXCEL_PATH=/app/devices.xlsx
+      - DEFAULT_REMOTE_PASSWORD=${DEFAULT_REMOTE_PASSWORD:-}
+      - KIOSK_REMOTE_PASSWORD=${KIOSK_REMOTE_PASSWORD:-}
+    volumes:
+      # Application source and templates
+      - ./app:/app/app
+      # Persistent SQLite database storage on host
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/stats"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  monitor-network:
+    name: monitor-network
+    driver: bridge
