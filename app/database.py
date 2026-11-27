@@ -45,6 +45,7 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_ip ON devices(ip)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_region ON devices(region)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_branch ON devices(branch_code)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_branch_name ON devices(branch_name)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_status ON devices(status)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_type ON devices(device_type)")
 

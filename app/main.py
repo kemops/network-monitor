@@ -84,12 +84,15 @@ async def lifespan(app: FastAPI):
     yield
     monitor_task.cancel()
 
+from fastapi.middleware.gzip import GZipMiddleware
+
 app = FastAPI(
     title="Network Infrastructure Monitor",
     description="High-performance async device monitoring and dashboard for branch networks",
     version="1.0.0",
     lifespan=lifespan
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 @app.get("/", response_class=HTMLResponse)
 async def serve_dashboard(request: Request):
