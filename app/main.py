@@ -417,6 +417,66 @@ async def scan_single_device(ip: str):
     conn.close()
     return {"status": "ok", "device": updated}
 
+@app.post("/api/scan/branch/{branch_identifier}")
+async def scan_branch_devices(branch_identifier: str):
+    from urllib.parse import unquote
+    clean_identifier = unquote(branch_identifier).strip()
+
+    # Query devices for this branch
+    devices = query_devices(branch=clean_identifier)
+    if not devices:
+        conn = get_db_connection()
+        rows = conn.execute(
+            "SELECT * FROM devices WHERE branch_name LIKE ? OR branch_code LIKE ?",
+            (f"%{clean_identifier}%", f"%{clean_identifier}%")
+        ).fetchall()
+        conn.close()
+        devices = [dict(r) for r in rows]
+
+    if not devices:
+        return JSONResponse({"status": "not_found", "message": f"Branch '{clean_identifier}' not found"}, status_code=404)
+
+    semaphore = asyncio.Semaphore(50)
+    tasks = [probe_device(d, semaphore) for d in devices]
+    results = await asyncio.gather(*tasks)
+
+    from app.database import update_device_status_batch
+    update_device_status_batch(results)
+
+    # Re-query updated devices
+    ids = [d["id"] for d in devices]
+    conn = get_db_connection()
+    placeholders = ",".join("?" for _ in ids)
+    updated_rows = conn.execute(f"SELECT * FROM devices WHERE id IN ({placeholders})", ids).fetchall()
+    conn.close()
+
+    updated_devices = [dict(r) for r in updated_rows]
+    online_count = sum(1 for d in updated_devices if d.get("status") == "online")
+    down_count = len(updated_devices) - online_count
+
+    stats = get_stats()
+    # Broadcast to SSE clients
+    for q in list(active_sse_queues):
+        try:
+            await q.put({
+                "type": "branch_scanned",
+                "branch": clean_identifier,
+                "summary": {"total": len(updated_devices), "online": online_count, "down": down_count},
+                "stats": stats
+            })
+        except Exception:
+            active_sse_queues.discard(q)
+
+    return {
+        "status": "ok",
+        "branch": clean_identifier,
+        "count": len(updated_devices),
+        "online": online_count,
+        "down": down_count,
+        "devices": updated_devices,
+        "stats": stats
+    }
+
 @app.post("/api/sync-excel")
 async def sync_excel(file: Optional[UploadFile] = File(None)):
     filepath = EXCEL_PATH
@@ -622,8 +682,25 @@ async def admin_download_excel():
     )
 
 @app.get("/api/export/csv")
-async def export_devices_csv():
-    devices = query_devices()
+async def export_devices_csv(branch: Optional[str] = Query(None)):
+    if branch and branch != "all":
+        from urllib.parse import unquote
+        clean_branch = unquote(branch).strip()
+        devices = query_devices(branch=clean_branch)
+        if not devices:
+            conn = get_db_connection()
+            rows = conn.execute(
+                "SELECT * FROM devices WHERE branch_name LIKE ? OR branch_code LIKE ?",
+                (f"%{clean_branch}%", f"%{clean_branch}%")
+            ).fetchall()
+            conn.close()
+            devices = [dict(r) for r in rows]
+        safe_branch = "".join(c for c in clean_branch if c.isalnum() or c in (' ', '_', '-')).strip() or "Branch"
+        filename = f"Branch_{safe_branch}_Report.csv"
+    else:
+        devices = query_devices()
+        filename = "Network_Device_Report.csv"
+
     output = io.StringIO()
     # Write UTF-8 BOM for Microsoft Excel Thai language compatibility
     output.write('\ufeff')
@@ -670,7 +747,7 @@ async def export_devices_csv():
     return Response(
         content=csv_data,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="Network_Device_Report.csv"'}
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
 @app.get("/api/stream")
